@@ -117,9 +117,12 @@ def rename(path, target):
 
     bucket = resource.Bucket(source_bucket_name)
     target_bucket = resource.Bucket(target_bucket_name)
-    for object_summary in bucket.objects.filter(Prefix=source_key_name):
+    source_prefix = _generate_prefix(path)
+    target_prefix = _generate_prefix(target)
+    for object_summary in bucket.objects.filter(Prefix=source_prefix):
         old_source = {'Bucket': object_summary.bucket_name, 'Key': object_summary.key}
-        new_key = object_summary.key.replace(source_key_name, target_key_name)
+        # Preserve the directory marker as "/" when moving it to a bucket root.
+        new_key = target_prefix + object_summary.key[len(source_prefix):] or '/'
         _, config = configuration_map.get_configuration(type(path)(target_bucket_name, new_key))
         _boto3_method_with_extraargs(
             target_bucket.copy,
@@ -134,10 +137,9 @@ replace = rename
 
 def rmdir(path):
     bucket_name = path.bucket
-    key_name = path.key
     resource, config = configuration_map.get_configuration(path)
     bucket = resource.Bucket(bucket_name)
-    for object_summary in bucket.objects.filter(Prefix=key_name):
+    for object_summary in bucket.objects.filter(Prefix=_generate_prefix(path)):
         _boto3_method_with_parameters(object_summary.delete, config=config)
     if path.is_bucket:
         _boto3_method_with_parameters(bucket.delete, config=config)

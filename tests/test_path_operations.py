@@ -10,7 +10,7 @@ import requests
 from botocore.exceptions import ClientError
 import pytest
 
-from s3path import PureS3Path, S3Path, StatResult, VersionedS3Path
+from s3path import PureS3Path, S3Path, StatResult, VersionedS3Path, register_configuration_parameter
 
 # todo: test samefile/touch method
 # todo: test security and boto config changes
@@ -659,6 +659,48 @@ def test_rename_s3_to_s3(s3_mock):
     assert S3Path('/target-bucket/folder/_templates/11conf.py').is_file()
     assert S3Path('/target-bucket/folder/_build/22conf.py').is_file()
     assert S3Path('/target-bucket/folder/_static/conf.py').is_file()
+
+
+@pytest.mark.parametrize('operation', ['rename', 'rmdir'])
+def test_directory_operations_list_only_the_directory(s3_mock, operation):
+    s3 = boto3.resource('s3')
+    bucket = s3.create_bucket(Bucket='test-bucket')
+    bucket.put_object(Key='docs/', Body=b'')
+    register_configuration_parameter(PureS3Path('/test-bucket'), resource=s3)
+
+    def check_prefix(params, model, **kwargs):
+        if model.name in ('ListObjects', 'ListObjectsV2'):
+            assert params['Prefix'] == 'docs/'
+
+    events = s3.meta.client.meta.events
+    events.register('before-parameter-build.s3', check_prefix)
+    path = S3Path('/test-bucket/docs')
+    if operation == 'rename':
+        path.rename('/test-bucket/archive')
+        assert bucket.Object('archive/').get()['Body'].read() == b''
+    else:
+        path.rmdir()
+    events.unregister('before-parameter-build.s3', check_prefix)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(('target_path', 'target_prefix', 'marker_key'), [
+    ('/target-bucket/archive', 'archive/', 'archive/'),
+    ('/target-bucket', '', '/'),
+])
+def test_directory_rename_preserves_relative_keys(s3_mock, target_path, target_prefix, marker_key):
+    s3 = boto3.resource('s3')
+    bucket = s3.create_bucket(Bucket='test-bucket')
+    target = s3.create_bucket(Bucket='target-bucket')
+    bucket.put_object(Key='docs/', Body=b'')
+    bucket.put_object(Key='docs/sub/docs/index.txt', Body=b'contents')
+
+    S3Path('/test-bucket/docs').rename(target_path)
+
+    expected_key = target_prefix + 'sub/docs/index.txt'
+    assert {obj.key for obj in target.objects.all()} == {marker_key, expected_key}
+    assert target.Object(expected_key).get()['Body'].read() == b'contents'
+    assert list(bucket.objects.all()) == []
 
 
 def test_replace_s3_to_s3(s3_mock):
