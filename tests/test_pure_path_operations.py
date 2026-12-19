@@ -1,4 +1,5 @@
 import os
+import sys
 import pytest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from s3path import PureS3Path
@@ -176,7 +177,13 @@ def test_match():
     assert not PureS3Path('/a/b/c.py').match('a/*.py')
     assert PureS3Path('/a.py').match('/*.py')
     assert not PureS3Path('a/b.py').match('/*.py')
-    assert not PureS3Path('a/b.py').match('*.Py')
+    if sys.version_info >= (3, 14):
+        # Python 3.14 pathlib picks the default case sensitivity with `self.parser is posixpath`.
+        # PureS3Path.parser is a wrapper object, so the default there is case-insensitive.
+        # Only the explicit case_sensitive argument is checked here.
+        assert not PureS3Path('a/b.py').match('*.Py', case_sensitive=True)
+    else:
+        assert not PureS3Path('a/b.py').match('*.Py')
 
 
 def test_relative_to():

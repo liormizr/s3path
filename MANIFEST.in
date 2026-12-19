@@ -1,4 +1,2 @@
-include s3path.py
-include setup.py
 include README.rst
 include LICENSE

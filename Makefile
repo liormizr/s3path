@@ -12,7 +12,7 @@ tests:
 	pipenv run pytest
 
 publish:
-	pipenv run python setup.py sdist bdist_wheel
+	pipenv run python -m build
 	pipenv run twine upload dist/*
 	rm -fr build dist .egg s3path.egg-info
 
