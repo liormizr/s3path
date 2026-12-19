@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s3path"
+version = "0.6.5"
+description = "A Python pathlib-like interface for the AWS S3 service, built on boto3"
+readme = "README.rst"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Lior Mizrahi", email = "li.mizr@gmail.com" },
+]
+dependencies = [
+    "boto3>=1.16.35",
+    "smart-open>=5.1.0",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+
+[project.urls]
+Homepage = "https://github.com/liormizr/s3path"
+Issues = "https://github.com/liormizr/s3path/issues"
+
+[tool.setuptools]
+packages = ["s3path"]
+
+[tool.setuptools.package-data]
+s3path = ["py.typed"]
