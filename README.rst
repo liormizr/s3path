@@ -159,7 +159,7 @@ New in version 0.5.0
 Requirements:
 =============
 
-* Python >= 3.4
+* Python >= 3.11
 * boto3
 * smart-open
 

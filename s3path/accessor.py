@@ -1,4 +1,6 @@
+import os
 import sys
+import errno
 import importlib.util
 from warnings import warn
 from os import stat_result
@@ -117,9 +119,11 @@ def rename(path, target):
 
     bucket = resource.Bucket(source_bucket_name)
     target_bucket = resource.Bucket(target_bucket_name)
-    for object_summary in bucket.objects.filter(Prefix=source_key_name):
+    source_dir = source_key_name.rstrip('/') + '/'
+    target_dir = target_key_name.rstrip('/') + '/'
+    for object_summary in bucket.objects.filter(Prefix=source_dir):
         old_source = {'Bucket': object_summary.bucket_name, 'Key': object_summary.key}
-        new_key = object_summary.key.replace(source_key_name, target_key_name)
+        new_key = target_dir + object_summary.key[len(source_dir):]
         _, config = configuration_map.get_configuration(type(path)(target_bucket_name, new_key))
         _boto3_method_with_extraargs(
             target_bucket.copy,
@@ -137,7 +141,12 @@ def rmdir(path):
     key_name = path.key
     resource, config = configuration_map.get_configuration(path)
     bucket = resource.Bucket(bucket_name)
-    for object_summary in bucket.objects.filter(Prefix=key_name):
+    prefix = key_name.rstrip('/') + '/' if key_name else ''
+    object_summaries = list(bucket.objects.filter(Prefix=prefix))
+    # A key equal to the prefix is the (optional) "directory marker" object, it is the directory itself
+    if any(object_summary.key != prefix for object_summary in object_summaries):
+        raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), str(path))
+    for object_summary in object_summaries:
         _boto3_method_with_parameters(object_summary.delete, config=config)
     if path.is_bucket:
         _boto3_method_with_parameters(bucket.delete, config=config)

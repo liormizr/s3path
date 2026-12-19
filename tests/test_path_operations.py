@@ -1,3 +1,4 @@
+import errno
 import shutil
 import sys
 from datetime import timedelta
@@ -717,12 +718,73 @@ def test_rmdir(s3_mock):
 
     conf_path = S3Path('/test-bucket/docs/_templates')
     assert conf_path.is_dir()
+    with pytest.raises(OSError, match='Directory not empty'):
+        conf_path.rmdir()
+    assert conf_path.is_dir()
+    s3.Object('test-bucket', 'docs/_templates/11conf.py').delete()
+    s3.Object('test-bucket', 'docs/_templates/').put(Body=b'')
     conf_path.rmdir()
     assert not conf_path.exists()
 
     path = S3Path('/test-bucket/docs/')
+    with pytest.raises(OSError, match='Directory not empty'):
+        path.rmdir()
+    assert path.is_dir()
+    for key in [
+        'docs/conf.py', 'docs/make.bat', 'docs/index.rst', 'docs/Makefile',
+        'docs/_build/22conf.py', 'docs/_static/conf.py',
+    ]:
+        s3.Object('test-bucket', key).delete()
+    s3.Object('test-bucket', 'docs/').put(Body=b'')
     path.rmdir()
     assert not path.exists()
+
+
+def test_rmdir_nonempty_directory_raises_and_keeps_contents(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['dir/a.txt', 'dir/sub/b.txt', 'dir2/keep.txt'])
+
+    with pytest.raises(OSError) as exc_info:
+        S3Path('/test-bucket/dir').rmdir()
+
+    assert exc_info.value.errno == errno.ENOTEMPTY
+    assert exc_info.value.strerror == 'Directory not empty'
+    assert _list_keys(s3, 'test-bucket') == ['dir/a.txt', 'dir/sub/b.txt', 'dir2/keep.txt']
+
+
+def test_rmdir_nonempty_directory_with_only_nested_keys_raises(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['dir/sub/b.txt'])
+
+    with pytest.raises(OSError, match='Directory not empty'):
+        S3Path('/test-bucket/dir/').rmdir()
+
+    assert _list_keys(s3, 'test-bucket') == ['dir/sub/b.txt']
+
+
+def test_rmdir_nonempty_bucket_raises(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['a.txt'])
+
+    with pytest.raises(OSError, match='Directory not empty'):
+        S3Path('/test-bucket/').rmdir()
+
+    assert S3Path('/test-bucket/').exists()
+    assert _list_keys(s3, 'test-bucket') == ['a.txt']
+
+
+def test_rmdir_directory_marker_only_is_empty(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    s3.Object('test-bucket', 'dir/').put(Body=b'')
+    _put_keys(s3, 'test-bucket', ['dir2/keep.txt'])
+
+    S3Path('/test-bucket/dir').rmdir()
+
+    assert _list_keys(s3, 'test-bucket') == ['dir2/keep.txt']
 
 
 def test_rmdir_can_remove_bucket(s3_mock):
@@ -732,6 +794,106 @@ def test_rmdir_can_remove_bucket(s3_mock):
     assert bucket.exists()
     bucket.rmdir()
     assert not bucket.exists()
+
+
+def _put_keys(s3, bucket_name, keys):
+    for key in keys:
+        s3.Object(bucket_name, key).put(Body=b'test data')
+
+
+def _list_keys(s3, bucket_name):
+    return sorted(object_summary.key for object_summary in s3.Bucket(bucket_name).objects.all())
+
+
+def test_rmdir_does_not_remove_sibling_prefixes(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', [
+        'dir/.keep',
+        'dir2/keep.txt',
+        'dir.txt',
+        'directory/keep.txt',
+    ])
+    s3.Object('test-bucket', 'dir/.keep').delete()
+    s3.Object('test-bucket', 'dir/').put(Body=b'')
+
+    S3Path('/test-bucket/dir').rmdir()
+
+    assert _list_keys(s3, 'test-bucket') == ['dir.txt', 'dir2/keep.txt', 'directory/keep.txt']
+
+
+def test_rmdir_with_trailing_slash_does_not_remove_sibling_prefixes(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['dir2/keep.txt', 'dir.txt'])
+    s3.Object('test-bucket', 'dir/').put(Body=b'')
+
+    S3Path('/test-bucket/dir/').rmdir()
+
+    assert _list_keys(s3, 'test-bucket') == ['dir.txt', 'dir2/keep.txt']
+
+
+def test_rename_dir_does_not_move_sibling_prefixes(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['x/a.txt', 'x2/keep.txt', 'x.txt'])
+
+    S3Path('/test-bucket/x').rename('/test-bucket/y')
+
+    assert _list_keys(s3, 'test-bucket') == ['x.txt', 'x2/keep.txt', 'y/a.txt']
+
+
+def test_rename_dir_preserves_nested_names(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['x/x/x/f', 'x/x/g', 'x/h', 'x2/keep'])
+
+    S3Path('/test-bucket/x').rename('/test-bucket/y')
+
+    assert _list_keys(s3, 'test-bucket') == ['x2/keep', 'y/h', 'y/x/g', 'y/x/x/f']
+
+
+def test_replace_dir_preserves_nested_names_and_siblings(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['x/x/x/f', 'x2/keep'])
+
+    S3Path('/test-bucket/x').replace('/test-bucket/y')
+
+    assert _list_keys(s3, 'test-bucket') == ['x2/keep', 'y/x/x/f']
+
+
+def test_rename_dir_with_trailing_slashes(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['x/a.txt', 'x/x/b.txt', 'x2/keep.txt'])
+
+    S3Path('/test-bucket/x/').rename(S3Path('/test-bucket/y/'))
+
+    assert _list_keys(s3, 'test-bucket') == ['x2/keep.txt', 'y/a.txt', 'y/x/b.txt']
+
+
+def test_rename_dir_with_trailing_slash_only_on_source_or_target(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    _put_keys(s3, 'test-bucket', ['x/a.txt', 'x2/keep.txt', 'p/b.txt', 'p2/keep.txt'])
+
+    S3Path('/test-bucket/x/').rename('/test-bucket/y')
+    S3Path('/test-bucket/p').rename('/test-bucket/q/')
+
+    assert _list_keys(s3, 'test-bucket') == ['p2/keep.txt', 'q/b.txt', 'x2/keep.txt', 'y/a.txt']
+
+
+def test_rename_dir_to_other_bucket_only_moves_source_prefix(s3_mock):
+    s3 = boto3.resource('s3')
+    s3.create_bucket(Bucket='test-bucket')
+    s3.create_bucket(Bucket='target-bucket')
+    _put_keys(s3, 'test-bucket', ['x/a.txt', 'x/x/b.txt', 'x2/keep.txt', 'x.txt'])
+
+    S3Path('/test-bucket/x').rename('/target-bucket/y')
+
+    assert _list_keys(s3, 'test-bucket') == ['x.txt', 'x2/keep.txt']
+    assert _list_keys(s3, 'target-bucket') == ['y/a.txt', 'y/x/b.txt']
 
 
 def test_mkdir(s3_mock):
