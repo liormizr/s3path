@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "s3path"
-version = "0.6.5"
+version = "0.6.6"
 description = "A Python pathlib-like interface for the AWS S3 service, built on boto3"
 readme = "README.rst"
 requires-python = ">=3.11"
