@@ -1,7 +1,7 @@
 import errno
 import shutil
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PosixPath
 from io import UnsupportedOperation
 from tempfile import NamedTemporaryFile
@@ -9,9 +9,10 @@ from tempfile import NamedTemporaryFile
 import boto3
 import requests
 from botocore.exceptions import ClientError
+from botocore.stub import Stubber
 import pytest
 
-from s3path import PureS3Path, S3Path, StatResult, VersionedS3Path
+from s3path import PureS3Path, S3Path, StatResult, VersionedS3Path, configuration_map
 
 # todo: test samefile/touch method
 # todo: test security and boto config changes
@@ -624,6 +625,31 @@ def test_owner(s3_mock):
 
     path = S3Path('/test-bucket/directory/Test.test')
     assert path.owner() == 'webfile'
+
+
+@pytest.mark.parametrize('owner,expected', [
+    ({'DisplayName': 'legacy-name'}, 'legacy-name'),
+    ({'DisplayName': 'legacy-name', 'ID': 'canonical-id'}, 'legacy-name'),
+    ({'ID': 'canonical-id'}, 'canonical-id'),
+    ({'DisplayName': '', 'ID': 'canonical-id'}, 'canonical-id'),
+])
+def test_owner_optional_display_name(s3_mock, owner, expected):
+    path = S3Path('/test-bucket/directory/Test.test')
+    resource, _ = configuration_map.get_configuration(path)
+    client = resource.meta.client
+    with Stubber(client) as stubber:
+        stubber.add_response(
+            'head_object',
+            {'ContentLength': 1, 'LastModified': datetime(2026, 1, 1, tzinfo=timezone.utc)},
+            {'Bucket': 'test-bucket', 'Key': 'directory/Test.test'},
+        )
+        stubber.add_response(
+            'list_objects_v2',
+            {'Contents': [{'Key': 'directory/Test.test', 'Owner': owner}]},
+            {'Bucket': 'test-bucket', 'Prefix': 'directory/Test.test', 'FetchOwner': True},
+        )
+        assert path.owner() == expected
+        stubber.assert_no_pending_responses()
 
 
 def test_rename_s3_to_s3(s3_mock):

@@ -269,8 +269,8 @@ the specified version of the object pointed to by the `VersionedS3Path`_ object.
 S3Path.owner()
 ^^^^^^^^^^^^^^
 
-Returns the name of the user owning the Bucket or key.
-Similarly to boto3's `ObjectSummary`_ owner attribute
+Returns the name of the owner of the key, or the canonical owner ID
+when S3 does not provide a display name.
 
 S3Path.read_bytes()
 ^^^^^^^^^^^^^^^^^^^

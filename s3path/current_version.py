@@ -304,8 +304,8 @@ class S3Path(_PathNotSupportedMixin, PureS3Path, Path):
 
     def owner(self, *, follow_symlinks: bool = False) -> str:
         """
-        Returns the name of the user owning the Bucket or key.
-        Similarly to boto3's ObjectSummary owner attribute
+        Returns the name of the owner of the key, or the canonical owner ID
+        when S3 does not provide a display name.
         """
         self._absolute_path_validation()
         if follow_symlinks:

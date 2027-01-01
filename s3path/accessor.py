@@ -93,7 +93,8 @@ def owner(path):
         },
         config=config,
     )
-    return response['Contents'][0]['Owner']['DisplayName']
+    owner = response['Contents'][0]['Owner']
+    return owner.get('DisplayName') or owner['ID']
 
 
 def rename(path, target):
