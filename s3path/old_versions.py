@@ -280,7 +280,8 @@ class _S3Accessor:
             Bucket=object_summary.bucket_name,
             Prefix=object_summary.key,
             FetchOwner=True)
-        return responce['Contents'][0]['Owner']['DisplayName']
+        owner = responce['Contents'][0]['Owner']
+        return owner.get('DisplayName') or owner['ID']
 
     def rename(self, path, target):
         source_bucket_name = path.bucket
@@ -980,8 +981,8 @@ class S3Path(_PathNotSupportedMixin, Path, PureS3Path):
 
     def owner(self) -> str:
         """
-        Returns the name of the user owning the Bucket or key.
-        Similarly to boto3's ObjectSummary owner attribute
+        Returns the name of the owner of the key, or the canonical owner ID
+        when S3 does not provide a display name.
         """
         self._absolute_path_validation()
         if not self.is_file():
